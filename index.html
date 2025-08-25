@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gerenciador de Apostas</title>
+<style>
+body { font-family: 'Segoe UI', sans-serif; margin:0; padding:0; background:#f5f5f5; display:flex; flex-direction:column; min-height:100vh; }
+header { background:#d93b56; color:#fff; padding:20px; font-size:2rem; text-align:center; }
+.main-container { display:flex; gap:20px; max-width:1200px; margin:20px auto; flex:1; }
+.sidebar { flex:0 0 250px; background:#fff; padding:20px; border-radius:8px; box-shadow:0 2px 5px rgba(0,0,0,0.1); }
+.sidebar h2 { margin-bottom:20px; }
+.sidebar button { width:100%; margin:10px 0; padding:10px; background:#d93b56; color:#fff; border:none; border-radius:5px; cursor:pointer; }
+.sidebar button:hover { background:#a0283c; }
+.content { flex:1; }
+.entrada, .filtro { display:flex; gap:10px; margin-bottom:15px; }
+table { width:100%; border-collapse:collapse; background:#fff; border-radius:8px; overflow:hidden; }
+th, td { padding:12px; border-bottom:1px solid #e0e0e0; text-align:center; }
+tr.green { background:#c8e6c9; }
+tr.red { background:#ffcdd2; }
+.estatisticas { background:#fff; padding:15px; border-radius:8px; margin-top:15px; }
+footer { background:#222; color:#fff; text-align:center; padding:10px; }
+
+/* Modal */
+.modal-bg { display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); justify-content:center; align-items:center; }
+.modal { background:#fff; padding:20px; border-radius:8px; text-align:center; }
+.modal button { margin:5px; padding:10px 20px; border:none; border-radius:5px; cursor:pointer; }
+.modal button.green { background:#4caf50; color:#fff; }
+.modal button.red { background:#f44336; color:#fff; }
+.modal button.delete { background:#777; color:#fff; }
+</style>
+</head>
+<body>
+<header>Gerenciador de Apostas</header>
+
+<div class="main-container">
+    <div class="sidebar">
+        <h2>Saldo: R$ <span id="saldo">200</span></h2>
+        <div class="carteira-meta">
+            <p>Carteira Inicial (R$): <span id="carteiraInicialDisplay">200</span></p>
+            <p>Meta ROI (%): <span id="metaROIMostrar">10</span></p>
+        </div>
+        <button id="adicionarSaldo">Adicionar Saldo</button>
+        <button id="saque">Saque</button>
+        <button id="alterarCarteiraInicial">Alterar Carteira Inicial</button>
+        <button id="alterarMetaROI">Alterar Meta ROI</button>
+    </div>
+
+    <div class="content">
+        <div class="entrada">
+            <input type="text" id="evento" placeholder="Evento">
+            <input type="number" id="valor" placeholder="Valor">
+            <input type="number" id="odd" step="0.01" placeholder="Odd">
+            <button id="adicionar">Adicionar</button>
+        </div>
+
+        <div class="filtro">
+            <label>Filtrar Status:</label>
+            <select id="filtro">
+                <option value="Todas">Todas</option>
+                <option value="Pendente">Pendentes</option>
+                <option value="Green">Green</option>
+                <option value="Red">Red</option>
+            </select>
+        </div>
+
+        <table id="tabela">
+            <thead>
+                <tr>
+                    <th>Evento</th>
+                    <th>Valor</th>
+                    <th>Odd</th>
+                    <th>Retorno</th>
+                    <th>Status</th>
+                    <th>Data</th>
+                    <th>Ações</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+
+        <div class="estatisticas">
+            <h2>Estatísticas</h2>
+            <p>Total Apostado: R$ <span id="totalApostado">0</span></p>
+            <p>Total Ganho: R$ <span id="totalGanho">0</span></p>
+            <p>Total Perdido: R$ <span id="totalPerdido">0</span></p>
+            <p>Acertos: <span id="totalAcertos">0</span> apostas</p>
+            <p>ROI: <span id="roi">0</span>%</p>
+        </div>
+    </div>
+</div>
+
+<footer>2025 copyright - Rodrigo Quaresma</footer>
+
+<!-- Modal -->
+<div class="modal-bg" id="modal">
+    <div class="modal">
+        <p>Escolha a ação:</p>
+        <button class="green" id="btnGreen">Green</button>
+        <button class="red" id="btnRed">Red</button>
+        <button class="delete" id="btnDelete">Excluir</button>
+        <button id="btnCancelar">Cancelar</button>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    let saldo = parseFloat(localStorage.getItem('saldo') || 200);
+    let carteiraInicial = parseFloat(localStorage.getItem('carteiraInicial') || 200);
+    let metaROI = parseFloat(localStorage.getItem('metaROI') || 10);
+    let apostas = JSON.parse(localStorage.getItem('apostas') || '[]');
+
+    const saldoEl = document.getElementById('saldo');
+    const carteiraEl = document.getElementById('carteiraInicialDisplay');
+    const metaEl = document.getElementById('metaROIMostrar');
+    const tabelaBody = document.querySelector('#tabela tbody');
+
+    saldoEl.textContent = saldo.toFixed(2);
+    carteiraEl.textContent = carteiraInicial.toFixed(2);
+    metaEl.textContent = metaROI.toFixed(2);
+
+    // Funções de persistência
+    function salvar() {
+        localStorage.setItem('saldo', saldo);
+        localStorage.setItem('carteiraInicial', carteiraInicial);
+        localStorage.setItem('metaROI', metaROI);
+        localStorage.setItem('apostas', JSON.stringify(apostas));
+    }
+
+    function atualizarEstatisticas() {
+        let totalApostado = 0, totalGanho = 0, totalPerdido = 0, totalAcertos = 0;
+        apostas.forEach(ap => {
+            totalApostado += ap.valor;
+            if (ap.status === 'Green') { totalGanho += ap.retorno - ap.valor; totalAcertos++; }
+            else if (ap.status === 'Red') { totalPerdido += ap.valor; }
+        });
+        document.getElementById('totalApostado').textContent = totalApostado.toFixed(2);
+        document.getElementById('totalGanho').textContent = totalGanho.toFixed(2);
+        document.getElementById('totalPerdido').textContent = totalPerdido.toFixed(2);
+        document.getElementById('totalAcertos').textContent = totalAcertos;
+        document.getElementById('roi').textContent = totalApostado>0 ? ((totalGanho-totalPerdido)/totalApostado*100).toFixed(2) : 0;
+    }
+
+    function renderTabela() {
+        tabelaBody.innerHTML = '';
+        apostas.forEach((ap, index) => {
+            const tr = document.createElement('tr');
+            tr.className = ap.status.toLowerCase();
+            tr.innerHTML = `
+                <td>${ap.evento}</td>
+                <td>${ap.valor.toFixed(2)}</td>
+                <td>${ap.odd.toFixed(2)}</td>
+                <td>${ap.retorno.toFixed(2)}</td>
+                <td>${ap.status}</td>
+                <td>${ap.data}</td>
+                <td><button class="acao-btn" data-index="${index}">Ação</button></td>
+            `;
+            tabelaBody.appendChild(tr);
+        });
+        atualizarEstatisticas();
+    }
+
+    // Carregar tabela
+    renderTabela();
+
+    // Botões sidebar
+    document.getElementById('adicionarSaldo').addEventListener('click', () => {
+        let v = parseFloat(prompt('Quanto deseja adicionar?'));
+        if (!isNaN(v) && v>0){ saldo+=v; saldoEl.textContent = saldo.toFixed(2); salvar(); }
+    });
+    document.getElementById('saque').addEventListener('click', () => {
+        let v = parseFloat(prompt('Quanto deseja sacar?'));
+        if (!isNaN(v) && v>0 && v<=saldo){ saldo-=v; saldoEl.textContent = saldo.toFixed(2); salvar(); }
+        else if(v>saldo) alert('Saldo insuficiente!');
+    });
+    document.getElementById('alterarCarteiraInicial').addEventListener('click', () => {
+        let v = parseFloat(prompt('Novo valor da carteira inicial:'));
+        if(!isNaN(v)&&v>0){ carteiraInicial=v; carteiraEl.textContent=v.toFixed(2); salvar(); }
+        else alert('Valor inválido!');
+    });
+    document.getElementById('alterarMetaROI').addEventListener('click', () => {
+        let v = parseFloat(prompt('Nova meta ROI (%):'));
+        if(!isNaN(v)){ metaROI=v; metaEl.textContent=v.toFixed(2); salvar(); }
+        else alert('Valor inválido!');
+    });
+
+    // Adicionar aposta
+    document.getElementById('adicionar').addEventListener('click', () => {
+        const evento = document.getElementById('evento').value;
+        const valor = parseFloat(document.getElementById('valor').value);
+        const odd = parseFloat(document.getElementById('odd').value);
+        if(!evento||isNaN(valor)||isNaN(odd)){ alert('Preencha todos os campos!'); return; }
+        const retorno = valor*odd;
+        const data = new Date().toLocaleDateString();
+        apostas.push({evento, valor, odd, retorno, status:'Pendente', data});
+        salvar(); renderTabela();
+        document.getElementById('evento').value=''; document.getElementById('valor').value=''; document.getElementById('odd').value='';
+    });
+
+    // Modal
+    const modal = document.getElementById('modal');
+    let currentIndex = null;
+    tabelaBody.addEventListener('click', e=>{
+        if(e.target.classList.contains('acao-btn')){
+            currentIndex = parseInt(e.target.dataset.index);
+            modal.style.display = 'flex';
+        }
+    });
+    document.getElementById('btnGreen').addEventListener('click', ()=>{
+        apostas[currentIndex].status='Green'; salvar(); renderTabela(); modal.style.display='none';
+    });
+    document.getElementById('btnRed').addEventListener('click', ()=>{
+        apostas[currentIndex].status='Red'; salvar(); renderTabela(); modal.style.display='none';
+    });
+    document.getElementById('btnDelete').addEventListener('click', ()=>{
+        apostas.splice(currentIndex,1); salvar(); renderTabela(); modal.style.display='none';
+    });
+    document.getElementById('btnCancelar').addEventListener('click', ()=>{ modal.style.display='none'; });
+
+    // Filtro
+    document.getElementById('filtro').addEventListener('change', ()=>{
+        const filtro = document.getElementById('filtro').value;
+        Array.from(tabelaBody.children).forEach(tr=>{
+            if(filtro==='Todas') tr.style.display='';
+            else if(tr.children[4].textContent===filtro) tr.style.display='';
+            else tr.style.display='none';
+        });
+    });
+});
+</script>
+</body>
+</html>
